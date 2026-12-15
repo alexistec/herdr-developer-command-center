@@ -1,0 +1,26 @@
+{
+  "place": "none",
+  "title": "React Native",
+  "palette": [
+    {
+      "title": "React Native: Open beside this pane",
+      "command": "pane.split",
+      "args": {
+        "direction": "right",
+        "mod": "react-native"
+      },
+      "group": "React Native",
+      "words": "react native expo metro bundler observer mobile app"
+    },
+    {
+      "title": "React Native: Open in a new tab",
+      "command": "tab.new",
+      "args": {
+        "name": "React Native",
+        "mod": "react-native"
+      },
+      "group": "React Native",
+      "words": "react native expo metro bundler observer mobile app"
+    }
+  ]
+}

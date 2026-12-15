@@ -1,0 +1,36 @@
+# Machine-local configuration and lists: never committed
+config/hdcc.local.json
+config/sensitive.local.txt
+*.local.json
+.env
+.env.*
+
+# Files Herdr generates inside mods
+gpui-kit.d.ts
+jsconfig.json
+
+# Runtime data: sessions, jobs, locks, logs (never part of the repository)
+flutter-runs/
+react-native-runs/
+.run/
+*.log
+*.sock
+*.lock
+*.pid
+
+# Backups, archives, screenshots and editor files
+*.tgz
+*.zip
+*.tar
+*.bak
+*.orig
+*.rej
+*.png
+*.jpg
+*.jpeg
+*.mov
+*.mp4
+.DS_Store
+node_modules/
+.vscode/
+.idea/

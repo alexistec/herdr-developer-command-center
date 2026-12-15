@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy to config/hdcc.local.json (ignored by Git) to set this machine's install options. Every value is optional.",
+  "components": ["power-tools", "agent-ask", "devices", "flutter", "react-native", "layout", "skills"],
+  "skillsDirs": [],
+  "herdrHome": null
+}

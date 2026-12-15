@@ -1,0 +1,20 @@
+--- a/engine.js
++++ b/engine.js
+@@ -146,7 +146,7 @@
+         } catch {}
+         const text = screen?.text ?? "";
+         const parsed = parseScreen(text);
+-        const patch = { raw: text.split("\n").slice(-40).join("\n").slice(-3000), context: parsed.context, enriched: true };
++        const patch = { raw: "" /* herdr-local 0001: no screen text persisted */, context: parsed.context, enriched: true };
+         const tabs = wizardOn(text);
+         if (tabs) {
+           // Several questions in one dialog: the report only knows the first, so no option on the
+@@ -231,7 +231,7 @@
+           detected_at: now, state: "pending", delivery: "send",
+           kind: "QUESTION", question: model.question, options: model.options.map((label, i) => ({ n: i + 1, label, detail: "" })), recommended: model.recommended,
+           questions: (model.questions ?? []).map((q) => ({ text: q.text, options: q.options.map((label, i) => ({ n: i + 1, label, detail: "" })), recommended: q.recommended })),
+-          context: model.context, raw: message.slice(-3000), source: "model", confidence: model.confidence, enriched: true,
++          context: model.context, raw: "" /* herdr-local 0001 */, source: "model", confidence: model.confidence, enriched: true,
+           answer: null, answered_at: null, error: null, note: null,
+         };
+         let added = false;

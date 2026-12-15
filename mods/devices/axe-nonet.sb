@@ -1,0 +1,7 @@
+(version 1)
+; Devices (M3.4): AXe runs only inside this profile. Everything else as usual (the simulator is
+; reached over local XPC), but no IP networking at all: no connection out, nothing listening.
+(allow default)
+(deny network-outbound (remote ip))
+(deny network-inbound (local ip))
+(deny network-bind (local ip))

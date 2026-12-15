@@ -1,0 +1,4 @@
+# Frames of an active mirroring session: never committed, never kept.
+*.jpg
+*.tmp
+.run/

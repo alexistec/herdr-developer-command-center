@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+// A fake `flutter run --machine` for the tests, as Flutter 3.41.1 really behaves (checked in a
+// real session, M4.2a): protocol events for the tool's lifecycle and progress, and everything
+// else as PLAIN TEXT on stdout/stderr (MachineOutputLogger): pub, "Launching…", "Xcode build
+// done.", the app's print() lines, device log lines (an XCTest driver's "Running tests..."),
+// "Reloaded N of M libraries". No app.log events, unless FAKE_FLUTTER_APPLOG=1 (the protocol's
+// own app.log, kept for the parser's sake).
+// FAKE_FLUTTER_DIR: where it records (pid, argv, requests). FAKE_FLUTTER: what it does —
+// ok | build-fail | crash | reload-fail | app-stop | ignore-stop | child | stray | flood
+// FAKE_FLUTTER_FLOOD: lines a flood writes at once (default 3000); FAKE_FLUTTER_FLOOD_WIDTH: their length.
+const fs = require("fs");
+const dir = process.env.FAKE_FLUTTER_DIR, mode = process.env.FAKE_FLUTTER || "ok";
+const rec = (f, v) => dir && fs.appendFileSync(`${dir}/${f}`, `${typeof v === "string" ? v : JSON.stringify(v)}\n`);
+const argv = process.argv.slice(2);
+if (dir) { fs.writeFileSync(`${dir}/pid`, String(process.pid)); rec("argv.jsonl", { argv, cwd: process.cwd(), path0: (process.env.PATH || "").split(":")[0] }); }
+// flutter test / analyze (agents' SDK commands): recorded; they fail as the real ones do when the
+// project's dependencies were never resolved (no .dart_tool/package_config.json).
+if (argv[0] === "test" || argv[0] === "analyze") {
+  rec("sdk-commands.jsonl", { argv, cwd: process.cwd() });
+  if (!argv.includes("--no-pub")) { console.log("Resolving dependencies... (fake: pub get would run here)"); rec("pub-get.jsonl", { argv }); }
+  if (!fs.existsSync(`${process.cwd()}/.dart_tool/package_config.json`)) { console.error('Error: No pubspec.lock file found, please run "flutter pub get" first.'); process.exit(1); }
+  if (argv[0] === "test") { console.log("00:01 +3: All tests passed!"); process.exit(0); }
+  console.log("Analyzing app...\nNo issues found! (ran in 1.2s)"); process.exit(0);
+}
+if (argv[0] === "pub") { rec("pub-get.jsonl", { argv }); console.log("Got dependencies!"); process.exit(0); }
+if (argv[0] !== "run" || !argv.includes("--machine")) { console.error("fake flutter: only run --machine"); process.exit(64); }
+const device = argv[argv.indexOf("-d") + 1], appId = "app-0001";
+const send = (m) => process.stdout.write(`${JSON.stringify([m])}\n`);
+const ev = (event, params) => send({ event, params });
+const later = (ms, f) => setTimeout(f, ms);
+const say = (text) => process.stdout.write(`${text}\n`);
+const applog = process.env.FAKE_FLUTTER_APPLOG === "1";
+// pub runs first, before the protocol starts (plain text).
+say("Resolving dependencies..."); say("Downloading packages..."); say("Got dependencies!");
+ev("daemon.connected", { version: "0.6.1", pid: process.pid });
+ev("app.start", { appId, deviceId: device, directory: process.cwd(), supportsRestart: true, launchMode: "run", mode: "debug" });
+say("Launching lib/main.dart on Fake iPhone in debug mode...");
+ev("app.progress", { appId, id: "1", progressId: null, message: "Running Xcode build..." });
+if (mode === "stray") process.stdout.write("Resolving dependencies... (stray text, not protocol)\n[not json]\n");
+if (mode === "child") { const { spawn } = require("child_process"); const c = spawn("sleep", ["300"], { stdio: "ignore" }); fs.writeFileSync(`${dir}/child`, String(c.pid)); }
+const BUILD = Number(process.env.FAKE_FLUTTER_BUILD_MS || 150);
+later(BUILD, () => {
+  if (mode === "build-fail") {
+    ev("app.progress", { appId, id: "1", finished: true });
+    process.stderr.write("Error (Xcode): lib/main.dart:3:1: Error: Expected ';' after this.\n");
+    ev("daemon.logMessage", { level: "error", message: "Error (Xcode): lib/main.dart:3:1: Error: Expected ';' after this." });
+    ev("app.stop", { appId, error: "Error launching application" });
+    return later(20, () => process.exit(1));
+  }
+  ev("app.progress", { appId, id: "1", finished: true });
+  say("Xcode build done.                                           10.5s");
+  ev("app.progress", { appId, id: "2", progressId: null, message: "Syncing files to device Fake iPhone..." });
+  ev("app.progress", { appId, id: "2", finished: true });
+  ev("app.debugPort", { appId, port: 55555, wsUri: "ws://127.0.0.1:55555/SECRETTOKEN123=/ws", baseUri: "file:///x" });
+  ev("app.devTools", { uri: "http://127.0.0.1:9100?uri=ws%3A%2F%2F127.0.0.1%3A55555%2FSECRETTOKEN123%3D%2Fws" });
+  ev("app.started", { appId });
+  if (applog) {
+    ev("app.log", { appId, log: "flutter: hello from the app, VM at http://127.0.0.1:55555/SECRETTOKEN123=/" });
+    ev("app.log", { appId, log: "flutter: something bad", error: true });
+  } else {
+    // What a real run shows: the app's prints and the device log, as plain text.
+    say("flutter: hello from the app, VM at http://127.0.0.1:55555/SECRETTOKEN123=/");
+    say("flutter: login with password=hunter2secret and Authorization: Bearer abcdefghijklmnop");
+    say("Running tests...");
+    process.stderr.write("flutter: something bad\n");
+  }
+  // FAKE_FLUTTER_TICK_MS: the app prints a line now and then (for waiting agents).
+  if (Number(process.env.FAKE_FLUTTER_TICK_MS) > 0) { let n = 0; setInterval(() => say(`flutter: tick ${++n}`), Number(process.env.FAKE_FLUTTER_TICK_MS)); }
+  if (mode === "flood") { const n = Number(process.env.FAKE_FLUTTER_FLOOD || 3000); let s = ""; const width = Number(process.env.FAKE_FLUTTER_FLOOD_WIDTH || 0), pad = width ? " ".padEnd(width, "w") : ""; for (let i = 1; i <= n; i++) s += `flood line ${i}${pad}\n`; process.stdout.write(`${"L".repeat(10000)}\n${s}`); }
+  if (mode === "crash") later(300, () => process.exit(255));
+  if (mode === "app-stop") later(300, () => { ev("app.stop", { appId }); later(20, () => process.exit(0)); });
+});
+let buf = "";
+process.stdin.on("data", (c) => {
+  buf += c; let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    let m; try { m = JSON.parse(line)[0]; } catch { rec("bad.jsonl", line); continue; }
+    rec("requests.jsonl", { ...m, at: Date.now() });
+    if (m.method === "app.restart") {
+      const full = m.params?.fullRestart === true;
+      ev("app.progress", { appId, id: `r${m.id}`, progressId: "hot.reload", message: full ? "Performing hot restart..." : "Performing hot reload..." });
+      later(Number(process.env.FAKE_FLUTTER_RELOAD_MS || 80), () => {
+        ev("app.progress", { appId, id: `r${m.id}`, finished: true });
+        if (mode === "reload-fail" && !full) send({ id: m.id, result: { code: 1, message: "lib/main.dart:3:1: Error: Expected ';'" } });
+        else { say(full ? "Restarted application in 75ms." : "Reloaded 1 of 512 libraries in 102ms (compile: 10 ms, reload: 0 ms, reassemble: 57 ms)."); send({ id: m.id, result: { code: 0, message: full ? "" : "Reloaded 1 of 512 libraries" } }); }
+        rec("done.jsonl", { id: m.id, at: Date.now() });
+      });
+    } else if (m.method === "app.stop") {
+      if (mode === "ignore-stop") continue;
+      send({ id: m.id, result: true }); ev("app.stop", { appId }); later(20, () => process.exit(0));
+    } else if (m.method === "daemon.shutdown") {
+      if (mode === "ignore-stop") continue;
+      send({ id: m.id, result: null }); later(20, () => process.exit(0));
+    } else if (m.method === "daemon.version") send({ id: m.id, result: "0.6.1" });
+    else send({ id: m.id, error: "Unknown method" });
+  }
+});
+// stdin closed: the real tool stops listening but waits for the app; so does this one.
+process.stdin.on("end", () => rec("stdin-closed", "1"));
+setInterval(() => {}, 1 << 30);

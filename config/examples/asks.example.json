@@ -1,0 +1,19 @@
+{
+  "classify": "local",
+  "external": {
+    "enabled": false,
+    "backend": "claude"
+  },
+  "scope": {
+    "spaces": []
+  },
+  "decision_log": {
+    "enabled": true,
+    "content": "metadata",
+    "dir": "~/.config/herdr-app/decisions"
+  },
+  "trailing_questions": true,
+  "toast": false,
+  "debug": false,
+  "log": ""
+}

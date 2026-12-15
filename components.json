@@ -1,0 +1,43 @@
+{
+  "name": "herdr-developer-command-center",
+  "version": "0.1.0",
+  "herdr": { "tested": ["0.1.21"] },
+  "node": { "min": 20 },
+  "components": {
+    "power-tools": {
+      "description": "Git Panel, Git Diff, File Editor, editor links and the Files panel that opens files in the editor (modified herdr-powertools and Herdr files mods)",
+      "mods": ["git-panel", "git-diff", "file-editor", "editor-links", "files-edit"],
+      "keys": "config/keys/file-editor.json",
+      "configs": [{ "example": "config/examples/powertools-policy.example.json", "target": "powertools-policy.json" }]
+    },
+    "agent-ask": {
+      "description": "Agent Ask: answer agents' questions from a panel (modified herdr-agent-ask)",
+      "mods": ["asks", "asks-dock"],
+      "configs": [{ "example": "config/examples/asks.example.json", "target": "asks.json" }]
+    },
+    "devices": {
+      "description": "Devices: Android devices and emulators (scrcpy) and iOS simulators (simctl, optional AXe)",
+      "mods": ["devices", "devices-frames"]
+    },
+    "flutter": {
+      "description": "Flutter Manager: persistent flutter run sessions under launchd, flutterctl for agents, Mobile Workspace",
+      "mods": ["flutter"],
+      "recommends": ["devices"]
+    },
+    "react-native": {
+      "description": "React Native: project discovery, Metro observer and manager, iOS Run Manager (simulators)",
+      "mods": ["react-native"],
+      "recommends": ["devices"]
+    },
+    "layout": {
+      "description": "The Developer Command Center layout",
+      "layouts": ["developer-command-center"],
+      "requires": ["power-tools"],
+      "optionalMods": ["asks", "asks-dock", "skillshare"]
+    },
+    "skills": {
+      "description": "Shared agent skills for Claude Code and Codex",
+      "skills": ["herdr-flutter-workflow", "feature-planning"]
+    }
+  }
+}

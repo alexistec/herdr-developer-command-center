@@ -1,0 +1,49 @@
+--- a/main.js
++++ b/main.js
+@@ -44,7 +44,7 @@
+     cx.spawn(async (cx) => {
+       for (;;) {
+         const c = await nextCommand();
+-        if (c === "accept") {
++        if (c === "accept" && this.allowAccept === true) { // herdr-local 0003: never answers without a click
+           const spaceId = spaces().find((s) => s.active)?.id ?? focused()?.space;
+           const ask = readState().asks.find((a) => a.state === "pending" && (this.all || a.space === spaceId) && a.options.length && a.kind !== "UNCLEAR");
+           if (ask) this.answer(ask, ask.options[ask.recommended ?? 0], cx);
+@@ -120,11 +120,13 @@
+       // The screen first, every time (also on Retry and asks.accept): a wizard's tab bar means
+       // the report's one question is not the whole dialog, and a key would answer the wrong one.
+       if (await this.wizard(ask)) return { wizard: true };
++      await this.preflight?.(ask, sentTurn, "dialog"); // herdr-local 0003
+       let r = await hc(["keys", ask.address, String(option.n)]);
+       if (r.code !== 0) throw new Error(one(r.stderr) || "Could not press the key");
+       let g = await this.settle(ask.address, sleep, (g) => !same(g), 1500);
+       if (g && same(g)) {
+         if (await this.wizard(ask)) return { wizard: true };
++        await this.preflight?.(ask, sentTurn, "dialog"); // herdr-local 0003
+         r = await hc(["keys", ask.address, "enter"]);
+         if (r.code !== 0) throw new Error(one(r.stderr) || "Could not press Enter");
+         g = await this.settle(ask.address, sleep, (g) => !same(g));
+@@ -149,6 +151,7 @@
+       // text is not sitting in the input box, send it once more; if it is sitting there unsent,
+       // press Enter. Never more than one extra attempt.
+       const send = (force) => hc(["send", "--json", ...(force ? ["--force"] : []), ask.address, text]);
++      await this.preflight?.(ask, sentTurn, live ? "dialog" : "idle"); // herdr-local 0003
+       let r = await send(live);
+       this.debug(`${ask.id} send${live ? " --force" : ""} turn ${sentTurn}: code ${r.code} out ${one(r.stdout).slice(0, 200)} err ${one(r.stderr).slice(0, 200)}`);
+       if (r.code !== 0) throw new Error(one(r.stderr) || "Could not send the answer");
+@@ -162,6 +165,7 @@
+         const rd = await hc(["read", ask.address, "--json"]);
+         const onScreen = rd.code === 0 && Boolean(head) && new RegExp(`^[›❯>]\\s*${head}`, "m").test(JSON.parse(rd.stdout).text ?? "");
+         this.debug(`${ask.id} not started; text on screen: ${onScreen}`);
++        await this.preflight?.(ask, sentTurn, live ? "dialog" : "idle"); // herdr-local 0003
+         if (onScreen) await hc(["keys", ask.address, "enter"]);
+         else { r = await send(true); this.debug(`${ask.id} resent: ${one(r.stdout).slice(0, 200)}`); }
+         g = await this.settle(ask.address, sleep, taken);
+@@ -186,6 +190,7 @@
+         this.set(ask.id, { state: "delivered", answered_at: now, error: null });
+         await logAnswer(readState().asks.find((a) => a.id === ask.id) ?? ask, this.config, now);
+       } catch (e) {
++        if (e?.notSent) { this.set(ask.id, { state: "stale", note: String(e.message), ended_at: Date.now() }); return; } // herdr-local 0003
+         this.set(ask.id, { state: "failed", error: String(e?.message ?? e) });
+       } finally { cx.notify(); }
+     });

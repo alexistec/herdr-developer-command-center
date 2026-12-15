@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// A stand-in for the official scrcpy client (its window), for the Devices tests (M3.2). Records its
+// arguments in $FAKE_ADB_DIR/window-<pid>.json, says it has a renderer, and stays "open" until it
+// gets SIGTERM (then it removes its file, as the real window closes), or exits by itself after
+// $FAKE_WINDOW_EXIT_MS with $FAKE_WINDOW_CODE (the person closed it, or the device went away).
+import fs from "node:fs";
+import path from "node:path";
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log(`scrcpy ${process.env.FAKE_SCRCPY_VERSION ?? "3.3.4"} <https://github.com/Genymobile/scrcpy>`); process.exit(0); }
+const dir = process.env.FAKE_ADB_DIR;
+const f = path.join(dir, `window-${process.pid}.json`);
+fs.writeFileSync(f, JSON.stringify(args));
+const bye = (code) => { try { fs.unlinkSync(f); } catch {} process.exit(code); };
+process.on("SIGTERM", () => bye(0));
+process.stderr.write("INFO: Renderer: fake\nINFO: Texture: 720x1560\n");
+if (process.env.FAKE_INJECT_DENIED && !args.includes("--no-control")) process.stderr.write("ERROR: Injecting input events requires the caller (or the source of the instrumentation, if any) to have the INJECT_EVENTS permission.\n");
+if (process.env.FAKE_WINDOW_EXIT_MS) setTimeout(() => bye(Number(process.env.FAKE_WINDOW_CODE ?? 0)), Number(process.env.FAKE_WINDOW_EXIT_MS));
+setInterval(() => {}, 1000);

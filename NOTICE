@@ -1,0 +1,35 @@
+Developer Command Center for Herdr
+Copyright 2026 The herdr-developer-command-center contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE),
+except where a file or folder says otherwise.
+
+It includes modified copies of software from other projects:
+
+- mods/git-panel, mods/git-diff, mods/file-editor and mods/editor-links are
+  modified copies of the mods of the same names from herdr-powertools
+  (https://github.com/stefanoginella/herdr-powertools, commit 5c4ca4a),
+  Copyright 2026 Stefano Ginella, licensed under the Apache License 2.0.
+  Its NOTICE file is reproduced in upstream/herdr-powertools/NOTICE.
+  Every changed file starts with a line saying it was modified.
+
+- mods/files-edit/main.js is a modified copy of the `files` mod of Herdr
+  (https://herdr.dev) version 0.1.21, licensed under the Apache License 2.0.
+  upstream/herdr-files/main.js is the unmodified original, kept for tests.
+
+- mods/asks and mods/asks-dock contain files from herdr-agent-ask
+  (https://github.com/sachin-philip/herdr-agent-ask, commit d6e2c3a),
+  Copyright (c) 2026 sachin-philip, licensed under the MIT License
+  (mods/asks/LICENSE, mods/asks-dock/LICENSE). Those files are under
+  upstream/ in each folder; their changes are listed in UPSTREAM.md there.
+  Their icons come from Lucide (https://lucide.dev), Copyright (c) 2026
+  Lucide Icons and Contributors, ISC License; some are derived from Feather,
+  Copyright (c) 2013-present Cole Bemis, MIT License (LICENSE-lucide in
+  each folder). Some herdr-powertools icons in mods/git-panel and
+  mods/git-diff also match Lucide icons; LICENSE-lucide is included there.
+
+- mods/git-panel/claude.svg and codex.svg are original neutral icons that
+  replace the third-party brand logos shipped by herdr-powertools.
+
+See THIRD_PARTY_NOTICES.md for the tools this project works with but does
+not include (Herdr, scrcpy, AXe, Skillshare, ffmpeg and others).

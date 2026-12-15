@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+// A stand-in for Apple's devicectl (orientation only), for the Devices tests. $FAKE_AXE_DIR/orient.
+import fs from "node:fs";
+import path from "node:path";
+const dir = process.env.FAKE_AXE_DIR, a = process.argv.slice(2), f = path.join(dir, "orient");
+fs.appendFileSync(path.join(dir, "devicectl.jsonl"), JSON.stringify(a) + "\n");
+if (a[0] === "device" && a[1] === "orientation" && a[2] === "get") {
+  let o = "portrait"; try { o = fs.readFileSync(f, "utf8").trim(); } catch {}
+  console.log(JSON.stringify({ result: { deviceIdentifier: a[4], deviceIsOrientationLocked: false, deviceOrientation: o, deviceOrientationNonFlat: o } }));
+} else if (a[0] === "device" && a[1] === "orientation" && a[2] === "set") {
+  fs.writeFileSync(f, a[5]);
+} else { console.error("fake devicectl: not allowed"); process.exit(64); }

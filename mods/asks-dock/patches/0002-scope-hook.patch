@@ -1,0 +1,20 @@
+--- a/engine.js
++++ b/engine.js
+@@ -20,7 +20,7 @@
+   // Called every two seconds and from render: agents() is live, so a blocked agent is seen at once.
+   tick(cx) {
+     const now = Date.now();
+-    const live = terminals().filter((t) => t.state === "live");
++    const live = terminals().filter((t) => t.state === "live" && (this.inScope ? this.inScope(t) : true)); // herdr-local 0002
+     const byAddress = new Map(live.map((t) => [t.address, t]));
+     const list = agents();
+     const fresh = [], stopped = [], toCheck = [], healed = [];
+@@ -195,7 +195,7 @@
+   // `tabs-asks.recheck`: forget the finished-turn checks for every live agent's current
+   // turn, so the next tick reads those turns again (after a rule change, or a miss).
+   recheck() {
+-    const live = terminals().filter((t) => t.state === "live");
++    const live = terminals().filter((t) => t.state === "live" && (this.inScope ? this.inScope(t) : true)); // herdr-local 0002
+     const keys = new Set(live.map((t) => `${t.address}:p:${t.turn ?? 0}`));
+     update((s) => {
+       s.checked = (s.checked ?? []).filter((k) => !keys.has(k));

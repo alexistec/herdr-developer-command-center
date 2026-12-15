@@ -1,0 +1,8 @@
+{
+  "_comment": "Reviewed synthetic test data: the file, then the pattern names it may match. Nothing here is a real secret or identifier.",
+  "tests/agent-ask/local.test.mjs": ["GitHub token", "Anthropic/OpenAI key", "AWS key", "private key"],
+  "tests/flutter.test.mjs": ["GitHub token", "private network address"],
+  "tests/devices.test.mjs": ["Android serial", "private network address"],
+  "tests/rn-observer.test.mjs": ["private network address"],
+  "scripts/check-sensitive.mjs": ["private key"]
+}

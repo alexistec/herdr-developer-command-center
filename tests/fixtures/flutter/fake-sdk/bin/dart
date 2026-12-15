@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+// A fake `dart` for the tests: SDK discovery must never run it; if it is run, it says so
+// (and `dart format` answers as the real one does, for agents' tests).
+const fs = require("fs");
+if (process.env.FAKE_FLUTTER_DIR) fs.appendFileSync(`${process.env.FAKE_FLUTTER_DIR}/dart-ran`, `${JSON.stringify(process.argv.slice(2))}\n`);
+if (process.argv[2] === "format") console.log(`Formatted ${process.argv.length - 3} files (0 changed) in 0.05 seconds.`);
+process.exit(0);

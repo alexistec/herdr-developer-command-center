@@ -1,0 +1,49 @@
+{
+  "place": "none",
+  "title": "Flutter",
+  "palette": [
+    {
+      "title": "Open Mobile Workspace",
+      "command": "mod.open",
+      "args": {
+        "name": "flutter"
+      },
+      "group": "Flutter",
+      "words": "mobile workspace flutter devices simulator emulator phone app screen run hot reload"
+    },
+    {
+      "title": "Flutter: Open beside this pane",
+      "command": "pane.split",
+      "args": {
+        "direction": "right",
+        "mod": "flutter"
+      },
+      "group": "Flutter",
+      "words": "flutter dart run hot reload restart app mobile simulator emulator"
+    },
+    {
+      "title": "Flutter: Open below this pane",
+      "command": "pane.split",
+      "args": {
+        "direction": "down",
+        "mod": "flutter"
+      },
+      "group": "Flutter",
+      "words": "flutter dart run hot reload restart app mobile"
+    },
+    {
+      "title": "Flutter: Open in a new tab",
+      "command": "tab.new",
+      "args": {
+        "name": "Flutter",
+        "mod": "flutter"
+      },
+      "group": "Flutter",
+      "words": "flutter dart run hot reload restart app mobile"
+    }
+  ],
+  "overlay": {
+    "kind": "dialog",
+    "width": 560
+  }
+}

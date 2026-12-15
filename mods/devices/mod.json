@@ -1,0 +1,28 @@
+{
+  "place": "none",
+  "title": "Devices",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Devices: Open beside this pane",
+      "command": "pane.split",
+      "args": { "direction": "right", "mod": "devices" },
+      "group": "Devices",
+      "words": "android phone mirror scrcpy mobile flutter react native emulator device screen"
+    },
+    {
+      "title": "Devices: Open below this pane",
+      "command": "pane.split",
+      "args": { "direction": "down", "mod": "devices" },
+      "group": "Devices",
+      "words": "android phone mirror scrcpy mobile device screen"
+    },
+    {
+      "title": "Devices: Open in a new tab",
+      "command": "tab.new",
+      "args": { "name": "Devices", "mod": "devices" },
+      "group": "Devices",
+      "words": "android phone mirror scrcpy mobile device screen"
+    }
+  ]
+}

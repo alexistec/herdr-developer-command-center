@@ -1,0 +1,10 @@
+name: fake_app
+description: "A test app."
+publish_to: 'none'
+environment:
+  sdk: ^3.11.0
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  uses-material-design: true

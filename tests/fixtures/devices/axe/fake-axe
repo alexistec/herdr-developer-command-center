@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A stand-in for AXe v2.2.0, for the Devices tests (M3.4/M3.5). Run by the helper inside the real
+// sandbox profile. State in $FAKE_AXE_DIR: calls.jsonl (every command line, with start/end times),
+// orient (written by fake-devicectl). Pictures: $FAKE_SIM_JPEG (and $FAKE_SIM_JPEG2, alternating,
+// when FAKE_AXE_CHANGE=1). Only the commands Devices may use exist; anything else fails.
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+const dir = process.env.FAKE_AXE_DIR, args = process.argv.slice(2), t0 = Date.now();
+const call = (extra = {}) => fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, pid: process.pid, t0, t1: Date.now(), ...extra }) + "\n");
+const orient = () => { try { return fs.readFileSync(path.join(dir, "orient"), "utf8").trim(); } catch { return "portrait"; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const [verb] = args;
+if (verb === "displays") {
+  console.log("iPad (A16)  71FCC5BE\n\nActive  main   402×874 pt @3x  portrait"); call();
+} else if (verb === "describe-ui") {
+  const land = orient().startsWith("landscape") && process.env.FAKE_AXE_APP_PORTRAIT !== "1";
+  console.log(JSON.stringify([{ type: "Application", AXLabel: "Fake", frame: { x: 0, y: 0, width: land ? 874 : 402, height: land ? 402 : 874 } }])); call();
+} else if (verb === "stream-video") {
+  // The sandbox must refuse any IP networking: try to listen on localhost and say what happened.
+  const probe = await new Promise((res) => { const s = net.createServer(); s.on("error", (e) => res(e.code)); s.listen(0, "127.0.0.1", () => { s.close(); res("listening"); }); });
+  call({ network: probe });
+  const fps = Number(args[args.indexOf("--fps") + 1]) || 5;
+  const a = fs.readFileSync(process.env.FAKE_SIM_JPEG), b = process.env.FAKE_SIM_JPEG2 ? fs.readFileSync(process.env.FAKE_SIM_JPEG2) : a;
+  process.on("SIGTERM", () => process.exit(0));
+  let n = 0;
+  const exitAt = Number(process.env.FAKE_AXE_EXIT_MS || 0);
+  for (;;) {
+    const j = process.env.FAKE_AXE_CHANGE === "1" && n % 2 ? b : a;
+    const h = Buffer.alloc(4); h.writeUInt32BE(j.length);
+    if (!process.stdout.write(Buffer.concat([h, j]))) await new Promise((r) => process.stdout.once("drain", r));
+    n++;
+    if (exitAt && Date.now() - t0 > exitAt) process.exit(3);
+    await sleep(1000 / fps);
+  }
+} else if (["tap", "swipe", "touch", "button"].includes(verb)) {
+  await sleep(Number(process.env.FAKE_AXE_SLOW_MS || 20));
+  call();
+} else { console.error(`fake axe: not allowed: ${args.join(" ")}`); call({ refused: true }); process.exit(64); }

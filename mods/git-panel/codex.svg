@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Neutral icon for the second AI tool (replaces the brand logo shipped upstream). Original, Apache-2.0. -->
+  <path fill="currentColor" fill-rule="evenodd" d="M12 2l8.66 5v10L12 22l-8.66-5V7zm0 3.46L6.34 8.73v6.54L12 18.54l5.66-3.27V8.73z"/>
+  <circle fill="currentColor" cx="12" cy="12" r="2"/>
+</svg>
