@@ -224,10 +224,19 @@ export async function resolveContext(input, io) {
   let device = { id: null, source: null };
   const present = (id) => !input?.devices || input.devices.some((d) => d.id === id);
   const fits = (d) => !project || (d.platform === "ios" ? project.platforms.includes("ios") : d.platform === "android" ? project.platforms.includes("android") : false);
+  // The device remembered for this space and app, if any. When it is not ready, the only compatible
+  // device ready is proposed instead (source "only-device", `instead` naming the remembered one); with
+  // several, none is (source "remembered-absent"): a person chooses. Proposing never starts anything,
+  // and the remembered device is not replaced: it is proposed again when it is back.
+  const rememberedHere = project && remembered?.device && rememberedDir === project.dir ? remembered.device : null;
   if (session.status === "attach") device = { id: session.match.device, source: "session" };
   else if (input?.device && present(input.device)) device = { id: input.device, source: "chosen" };
-  else if (project && remembered?.device && rememberedDir === project.dir) device = present(remembered.device) ? { id: remembered.device, source: "remembered" } : { id: null, source: "remembered-absent" };
-  else if (project && input?.devices) { const ok = input.devices.filter(fits); if (ok.length === 1) device = { id: ok[0].id, source: "only-device" }; }
+  else if (rememberedHere && present(rememberedHere)) device = { id: rememberedHere, source: "remembered" };
+  else if (project) {
+    const ok = input?.devices ? input.devices.filter(fits) : [];
+    if (ok.length === 1) device = { id: ok[0].id, source: "only-device", ...(rememberedHere ? { instead: rememberedHere } : {}) };
+    else if (rememberedHere) device = { id: null, source: "remembered-absent", instead: rememberedHere, compatible: ok.length };
+  }
 
   diag.dirs = budget.dirs; diag.ms = Date.now() - t0;
   const status = project ? "selected" : cands.length ? "choose" : "none";

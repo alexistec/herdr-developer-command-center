@@ -26,7 +26,7 @@ import { resolveRnContext, nodeIo } from "./discovery.mjs";
 import { redactLine } from "./metro-supervisor.mjs";
 import { parseSimDevices, parseRuntimes, runtimeLabel } from "./simctl.mjs";
 import { SID, UDID, OPS, nativeState, prebuildPlan, podPlan, buildPlan, devClientUrl, o1Verified, appPid, buildDiag, treeDiff, BUNDLE_ID } from "./ios-native.mjs";
-import { labelOf, jobsDir, plistOf, errOf, domain, launchctl, listJobs, jobDetail, processTable, parseTable, jobEnv, plistXml, privateDirOk, classifyOp, TERMINAL } from "./ios-jobs.mjs";
+import { labelOf, jobsDir, plistOf, errOf, domain, launchctl, listJobs, jobDetail, processTable, parseTable, psEnv, jobEnv, plistXml, privateDirOk, classifyOp, TERMINAL } from "./ios-jobs.mjs";
 
 const SELF = new URL(import.meta.url).pathname;
 const knob = (name, dflt, min) => Math.max(min, Number(process.env[`RN_SUPERVISOR_${name}`]) || dflt);
@@ -71,7 +71,7 @@ function readJson(p) { try { return JSON.parse(readFileSync(p, "utf8")); } catch
 function writeJson(p, v) { const t = `${p}.tmp`; writeFileSync(t, JSON.stringify(v), { mode: 0o600 }); renameSync(t, p); }
 const hash16 = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const run1 = (cmd, a, timeout = 15000) => { try { return { code: 0, out: execFileSync(cmd, a, { encoding: "utf8", timeout, maxBuffer: 16 << 20, stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e) { return { code: typeof e.status === "number" ? e.status : -1, out: `${e.stdout ?? ""}`, err: `${e.stderr ?? ""}`.slice(0, 2000) }; } };
-const ps1 = (pid) => { try { return parseTable(execFileSync("/bin/ps", ["-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=", "-p", String(pid)], { encoding: "utf8" }))[0] ?? null; } catch { return null; } };
+const ps1 = (pid) => { try { return parseTable(execFileSync("/bin/ps", ["-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=", "-p", String(pid)], { encoding: "utf8", env: psEnv() }))[0] ?? null; } catch { return null; } };
 const firstLine = (r) => redactLine(String(r?.err || r?.out || "").trim().split("\n").find(Boolean) ?? "").slice(0, 240);
 
 // --- tools (found, never installed) ----------------------------------------------------------------------

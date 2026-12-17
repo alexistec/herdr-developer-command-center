@@ -280,7 +280,9 @@ export function herdrSys({ exec, readTextFile, home }) {
     home,
     now: () => Date.now(),
     listeners: async () => { const r = await run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]); return r.code === 0 || (r.code === 1 && !r.stderr) ? r.stdout : null; },
-    ps: async (pids) => (PIDS(pids) ? (await run("/bin/ps", ["-o", "pid=,ppid=,lstart=,comm=", "-p", PIDS(pids)])).stdout : ""),
+    // lstart in the C locale, whatever the user's (parsePs reads "Wed Dec 16 …", not a day-first "Wed 16 Dec …").
+    // Herdr's exec takes no environment: /usr/bin/env sets LC_ALL for this one ps call only.
+    ps: async (pids) => (PIDS(pids) ? (await run("/usr/bin/env", ["LC_ALL=C", "/bin/ps", "-o", "pid=,ppid=,lstart=,comm=", "-p", PIDS(pids)])).stdout : ""),
     args: async (pids) => (PIDS(pids) ? (await run("/bin/ps", ["-ww", "-o", "pid=,args=", "-p", PIDS(pids)])).stdout : ""),
     cwds: async (pids) => (PIDS(pids) ? (await run("/usr/sbin/lsof", ["-a", "-d", "cwd", "-Fpn", "-p", PIDS(pids)])).stdout : ""),
     realpath: async (p) => { if (!pathOk(p)) return null; const r = await run("/bin/realpath", [p]); const o = (r.stdout ?? "").trim(); return r.code === 0 && pathOk(o) ? o : null; },

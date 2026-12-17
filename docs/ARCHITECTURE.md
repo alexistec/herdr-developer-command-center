@@ -36,8 +36,13 @@ Herdr mods (JavaScript run inside Herdr; UI and short-lived commands only)
   or by wildcard. Before acting on a process, its identity (PID, start time, command line, working
   folder) is verified; an unverifiable process is left alone.
 - launchd jobs keep a session alive when Herdr quits or is force-quit; on reopen the panels
-  reconnect. Jobs are removed when their session ends (and stale ones are retired only when their
-  ownership is proven).
+  reconnect. This is not a guarantee: macOS links the jobs to Herdr, the app that started them, so
+  quitting Herdr from its Dock icon after it was closed still ends them
+  ([TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed)).
+- Jobs are removed when their session ends. Stale jobs are retired only when their ownership is
+  proven. A supervisor retires its own job last, after its final state is written. The SIGTERM
+  that launchd then sends it, and any later signal, cannot change that state (phase, reason,
+  time).
 - Stop from `flutterctl` needs a key that only the panel holds: agents can reload, never stop.
 
 ## Data that stays on the machine

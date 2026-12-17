@@ -105,8 +105,9 @@ node "$FCTL" status --session <id> --project <root> --device <device>
 `running` · `legacy` (started before M4.3; still fine) · `inconsistent` (treated as running; tell
 the person) · `crashed`/`lost` (its supervisor died: the person uses Clean up in the panel) ·
 `system` (a macOS restart, shutdown or logout ended it: it never comes back by itself; the person
-presses ▶ Run again) · `finished`. Sessions run as launchd jobs: they survive closing or even
+presses ▶ Run again) · `finished`. Sessions run as launchd jobs: they normally survive closing or even
 force-quitting Herdr, so after Herdr reopens just run `list` again; never start a new run yourself.
+If the session ended meanwhile, its `phase` and `reason` say why; tell the person, who presses ▶ Run.
 
 Only `running` accepts reload/restart. If `building`, wait: `logs --wait` (section 5) instead of
 polling `status` in a loop.

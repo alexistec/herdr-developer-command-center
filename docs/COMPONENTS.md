@@ -1,6 +1,6 @@
 # Component status
 
-As of 0.1.0 (2026-12-15), with Herdr 0.1.21 on macOS 27 (Apple silicon).
+As of 0.1.1 (2026-12-16), with Herdr 0.1.21 on macOS 27 (Apple silicon).
 
 | Status | Meaning |
 |---|---|
@@ -24,8 +24,8 @@ simulated tools and temporary folders only).
 | Devices: iOS simulators | Partially accepted | Daily use; some manual tests open. |
 | Devices: Android devices and emulators (scrcpy) | Partially accepted | Real device mirroring used; some manual tests open. Requires scrcpy 3.3.4. |
 | Devices: live iOS view and control (AXe) | Experimental | Optional; proof of concept accepted, manual tests open. |
-| Flutter Manager, supervisor, `flutterctl` | Accepted | Real app sessions on a simulator; Hot Reload and Restart through `flutterctl`. |
-| Flutter sessions under launchd | Accepted | A real session survived Herdr quitting and being force-quit; the panel reconnected. |
+| Flutter Manager, supervisor, `flutterctl` | Accepted | Real app sessions on a simulator and, from 0.1.1, on a physical Android phone; Hot Reload and Restart through `flutterctl`. |
+| Flutter sessions under launchd | Accepted | A real session survived Herdr quitting and being force-quit; the panel reconnected. Not a guarantee: quitting Herdr from its Dock icon after closing it ends sessions (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed)). From 0.1.1, a session that ended keeps its real end reason and time. |
 | Flutter structured logs and diagnostics | Partially accepted | In use; some acceptance tests open. |
 | Mobile Workspace, Devices following the Flutter device | Partially accepted | Partial acceptance, daily use; several manual tests open. |
 | React Native project discovery | Accepted | Read-only, on real projects. |
@@ -35,3 +35,29 @@ simulated tools and temporary folders only).
 | React Native iOS Run Manager | Simulated validation only | Prebuild, CocoaPods, build, install and run validated against simulated tools; real acceptance pending. |
 | Re.Pack / Module Federation | Planned | Re.Pack projects are detected and refused by the Metro Manager. |
 | Maestro E2E runner, agent device control, unified agents workspace | Planned | Roadmap. |
+
+## Manual acceptance of 0.1.1
+
+On 2026-12-16, with a real Flutter app on a physical Android phone (USB), Herdr 0.1.21 and
+macOS 27 (Apple silicon):
+
+| Step | Result |
+|---|---|
+| A session left over from an earlier run | Recovered with **Clean up** in the Flutter panel |
+| Device selection in the Mobile Workspace | The phone was selected; ▶ Run enabled |
+| ▶ Run from the Mobile Workspace | The app started; its screen shown inside Herdr by Devices |
+| Hot Reload from Claude Code (`herdr-flutter-workflow` skill, `flutterctl reload`) | 412 ms, no errors, no process restarted |
+| ■ Stop from the panel | 481 ms; final phase `stopped`, recovery `finished`, reason kept as "Stopped from the panel" |
+| Session log | 215 entries, no gaps |
+| Afterwards | No orphan process, no launchd job left, no other session affected |
+
+Later the same day, a second session of the same app on the same phone ended unexpectedly. Flutter
+reported "Lost connection to device." after about a minute without output. The supervisor recorded
+it correctly: phase `ended`, with the original reason "The app stopped (closed, or its device went
+away)", which was not overwritten. Its launchd job retired itself and left nothing behind. The cause
+of the disconnection was not determined. Investigating unexpected Android disconnections is planned
+for 0.1.2.
+
+Not covered by this acceptance (planned for 0.1.2): quitting Herdr from its Dock icon after closing
+it, and the `adb` server's lifecycle when Herdr quits. See
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed).

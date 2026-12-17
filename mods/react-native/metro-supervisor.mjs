@@ -24,7 +24,7 @@ import * as fsp from "node:fs/promises";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { SID, labelOf, plistOf, errOf, jobsDir, domain, launchctl, jobDetail, snapshot, classify, jobEnv, plistXml, metroOf, parseTable, privateDirOk, TERMINAL, SYSTEM_REASON } from "./metro-jobs.mjs";
+import { SID, labelOf, plistOf, errOf, jobsDir, domain, launchctl, jobDetail, snapshot, classify, jobEnv, plistXml, metroOf, parseTable, psEnv, privateDirOk, TERMINAL, SYSTEM_REASON } from "./metro-jobs.mjs";
 import { planMetro, freePorts, portOk, DEFAULT_PORT, metroEnv } from "./metro-plan.mjs";
 import { resolveRnContext, nodeIo } from "./discovery.mjs";
 import { observe, parseListeners, redactArgs } from "./observer.mjs";
@@ -70,7 +70,7 @@ function checkBase(base) {
 const say = (v, code = v.ok ? 0 : 1) => { process.stdout.write(`${JSON.stringify(v)}\n`); process.exitCode = code; return v; };
 function readJson(p) { try { return JSON.parse(readFileSync(p, "utf8")); } catch { return null; } }
 function writeJson(p, v) { const t = `${p}.tmp`; writeFileSync(t, JSON.stringify(v), { mode: 0o600 }); renameSync(t, p); }
-const ps1 = (pid) => { try { return parseTable(execFileSync("/bin/ps", ["-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=", "-p", String(pid)], { encoding: "utf8" }))[0] ?? null; } catch { return null; } };
+const ps1 = (pid) => { try { return parseTable(execFileSync("/bin/ps", ["-ww", "-o", "pid=,ppid=,pgid=,lstart=,command=", "-p", String(pid)], { encoding: "utf8", env: psEnv() }))[0] ?? null; } catch { return null; } };
 
 // --- redaction of log lines ----------------------------------------------------------------------------
 export function redactLine(s) {
@@ -423,7 +423,7 @@ async function supervise(o) {
   })();
 }
 
-function groupOf(pgid) { try { return new Set(parseTable(execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,pgid=,lstart=,command="], { encoding: "utf8", maxBuffer: 32 << 20 })).filter((r) => r.pgid === pgid).map((r) => r.pid)); } catch { return new Set(); } }
+function groupOf(pgid) { try { return new Set(parseTable(execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,pgid=,lstart=,command="], { encoding: "utf8", maxBuffer: 32 << 20, env: psEnv() })).filter((r) => r.pgid === pgid).map((r) => r.pid)); } catch { return new Set(); } }
 /** Listening TCP sockets of a process group: [{address, port, binding}] or null (unknown). */
 function listenersOf(pgid) {
   try {

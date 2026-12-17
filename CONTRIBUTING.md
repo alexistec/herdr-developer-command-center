@@ -26,6 +26,15 @@ Tests must create their own temporary folders and clean up only what they create
 touch a real Herdr installation, a running session, a simulator or a device. Test sessions use unique
 identifiers. Do not use wildcard cleanup.
 
+**Run the full suite with no managed session active.** That means no Flutter session, no Metro
+server and no React Native iOS operation started from Herdr (`launchctl list | grep dev.herdr.`
+shows none). Some tests create real launchd jobs of your user. They record the jobs that existed
+before they started (`tests/launchd-guard.mjs`): they never boot one out, and they check that
+those jobs are still there when they finish. If a session of yours ends during the run (for example
+an app that stops on the device), its job leaves that list and those tests fail. A session started
+during the run can also interfere. The failure
+is intended: do not weaken the guard. Run the suite again once no managed session is active.
+
 ## Notes on the code
 
 Comments sometimes name development milestones (for example `M4.3` or `M5.3.2`) and acceptance

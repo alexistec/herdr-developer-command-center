@@ -51,10 +51,17 @@ export function jobDetail(sid) {
   return { loaded: true, running: g(/\n\tstate = (\S+)/) === "running" && pid !== null, pid, path: g(/\n\tpath = ([^\n]+)/), runs: Number(g(/\n\truns = (\d+)/)) || 0, lastExit: g(/last exit code = ([^\n]+)/) };
 }
 
+/**
+ * The environment of a `ps` call that prints `lstart`: the C locale (e.g. "Wed Dec 16 20:24:42 2026"),
+ * whatever the user's (a day-first locale prints "Wed 16 Dec …", which parseTable would not read).
+ * Only that call's environment; nothing global changes.
+ */
+export const psEnv = () => ({ ...process.env, LC_ALL: "C" });
+
 /** The process table with start times and groups: [{pid, ppid, pgid, start, command}] or null. */
 export function processTable() {
   let out;
-  try { out = execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,pgid=,lstart=,command="], { encoding: "utf8", maxBuffer: 32 << 20, stdio: ["ignore", "pipe", "ignore"] }); }
+  try { out = execFileSync("/bin/ps", ["-axww", "-o", "pid=,ppid=,pgid=,lstart=,command="], { encoding: "utf8", maxBuffer: 32 << 20, stdio: ["ignore", "pipe", "ignore"], env: psEnv() }); }
   catch { return null; }
   return parseTable(out);
 }

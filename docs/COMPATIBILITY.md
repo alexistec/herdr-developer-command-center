@@ -31,6 +31,25 @@ for m in git-panel git-diff file-editor editor-links files-edit asks asks-dock d
 done
 ```
 
+### Herdr Core
+
+- Terminals run under Herdr Core's holder process (`herdr-core hold`), and macOS checks privacy
+  access against it. These mods do not use or change Herdr Core.
+- With Herdr Core 0.1.23, terminals were seen getting "Operation not permitted" on Desktop,
+  Documents or Downloads even with the permission granted. `hc server restart` keeps the holder and
+  does not clear it; `hc server stop` followed by `hc server start` does, but ends the programs
+  running in terminals. Tracked upstream in
+  [herdrdev/herdr-core#83](https://github.com/herdrdev/herdr-core/issues/83). See
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#operation-not-permitted-on-desktop-documents-or-downloads-in-a-herdr-terminal).
+
+### Background sessions and macOS
+
+- Flutter sessions, Metro servers and React Native iOS runs are launchd jobs of your user, each in
+  its own process coalition. macOS still links them to Herdr, the app that started them. Quitting
+  Herdr leaves them running, and acceptance testing saw them survive a force quit. Quitting Herdr's
+  Dock icon after the app was closed ends them. Persistence is a design goal, not a guarantee; see
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed).
+
 ## macOS and tools
 
 - Tested on macOS 27 on Apple silicon. Older macOS versions and Intel Macs are not tested.

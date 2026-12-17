@@ -275,7 +275,7 @@ test("15-16. panel: overlapping refreshes run one at a time (merged); closing st
 test("panel: observing is read-only — lsof, ps, realpath, curl GET /status on loopback, and the supervisor's --list/--plan only; an external server gets no Start or Stop; no Reload or Build", async () => {
   const { m, cx, runs, render } = panel({ supImpl: (a) => (a[0] === "--list" ? { ok: true, sessions: [] } : a[0] === "--plan" ? { ok: false, reason: "external-compatible", detail: "x" } : { ok: false }), execImpl: async (cmd, args) => {
     if (cmd === "/usr/sbin/lsof" && args.includes("-sTCP:LISTEN")) return { code: 0, stdout: "p4242\ncnode\nf10\nn[::1]:8081", stderr: "" };
-    if (cmd === "/bin/ps" && args.includes("pid=,ppid=,lstart=,comm=")) return { code: 0, stdout: `4242 1 ${START} node`, stderr: "" };
+    if (cmd === "/usr/bin/env" && args[0] === "LC_ALL=C" && args[1] === "/bin/ps" && args.includes("pid=,ppid=,lstart=,comm=")) return { code: 0, stdout: `4242 1 ${START} node`, stderr: "" };
     if (cmd === "/bin/ps") return { code: 0, stdout: "4242 node expo start SECRET_TOKEN=abc", stderr: "" };
     if (cmd === "/usr/sbin/lsof") return { code: 0, stdout: `p4242\nfcwd\nn${P}`, stderr: "" };
     if (cmd === "/bin/realpath") return { code: 0, stdout: `${args[0]}\n`, stderr: "" };
@@ -284,10 +284,12 @@ test("panel: observing is read-only — lsof, ps, realpath, curl GET /status on 
   } });
   m.init({}, cx); await ticks(40); m.close();
   assert.equal(m.obs?.state, "compatible");
-  const allowed = new Set(["/usr/sbin/lsof", "/bin/ps", "/bin/realpath", "/usr/bin/curl", "/bin/sh", NODE]);
+  const allowed = new Set(["/usr/sbin/lsof", "/bin/ps", "/usr/bin/env", "/bin/realpath", "/usr/bin/curl", "/bin/sh", NODE]);
   for (const [cmd, ...args] of runs) {
     assert.ok(allowed.has(cmd), cmd);
     if (cmd === "/bin/sh") assert.match(args[1], /^p=\$\(command -v (node|pod)\)/);
+    // env only as the C locale for ps's start times: never another variable, never another program.
+    if (cmd === "/usr/bin/env") assert.deepEqual(args.slice(0, 4), ["LC_ALL=C", "/bin/ps", "-o", "pid=,ppid=,lstart=,comm="]);
     if (cmd === NODE) assert.ok(String(args[0]).endsWith("/ios-supervisor.mjs") ? args[1] === "--status" : ["--list", "--plan"].includes(args[1]), `passive: ${args[1]}`);
     if (cmd === "/usr/bin/curl") { assert.match(args.at(-1), /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/status$/); assert.ok(args.includes("-q") && args.includes("--noproxy") && !args.includes("-X") && !args.includes("-L")); }
   }

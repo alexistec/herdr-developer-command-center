@@ -341,10 +341,34 @@ export default class Flutter extends View {
     if (!this.sdk) return "No Flutter SDK found: choose its folder";
     if (!this.project) return "Choose an app";
     if (!this.target) return "The app has no lib/main*.dart";
-    if (!this.device) return "Choose a device (a booted simulator, an emulator or a phone)";
+    if (!this.device) {
+      const gone = this.ws && this.ctx?.device?.source === "remembered-absent" ? this.ctx.device.instead : null;
+      return gone ? `${this.deviceLabel(gone)} (remembered) is not ready: choose a device` : "Choose a device (a booted simulator, an emulator or a phone)";
+    }
     const busy = this.deviceBusy(this.device.id);
     if (busy) return busy;
     if (this.launching) return "Starting…";
+    return null;
+  }
+
+  /** A device's name by its id: from the devices ready now, else from a session that ran on it. */
+  deviceLabel(id) {
+    const d = this.devices.find((x) => x.id === id);
+    if (d) return d.name ?? id;
+    const s = this.sessions.find((x) => x.st?.device === id && x.st?.deviceName);
+    return s ? s.st.deviceName : id;
+  }
+
+  /** Workspace: why the device shown was proposed when a person did not choose it (null otherwise). */
+  deviceWhy() {
+    const dv = this.ctx?.device, d = this.device;
+    if (!this.ws || this.attached || !dv) return null;
+    if (dv.source === "only-device" && d?.id === dv.id) return dv.instead
+      ? { auto: true, text: `Chosen automatically: ${this.deviceLabel(dv.instead)} (remembered) is not ready, and ${d.name ?? d.id} is the only compatible device ready. Click a device to keep your choice.` }
+      : { auto: true, text: `Chosen automatically: ${d.name ?? d.id} is the only compatible device ready` };
+    if (dv.source === "remembered-absent" && !d) return { auto: false, text: dv.compatible > 1
+      ? `${this.deviceLabel(dv.instead)} (remembered) is not ready: ${dv.compatible} compatible devices are, choose one`
+      : `${this.deviceLabel(dv.instead)} (remembered) is not ready, and no compatible device is` };
     return null;
   }
 
@@ -931,7 +955,9 @@ export default class Flutter extends View {
     // Devices, compatible with the app (or all while no app is known).
     const plats = new Set(this.project?.platforms ?? ["ios", "android"]);
     const devs = this.devices.filter((d) => plats.has(d.platform));
+    const devWhy = this.deviceWhy();
     const devBox = v_flex().id("ws-devices").gap(3).child(title("Device"))
+      .children(devWhy ? [div().id(devWhy.auto ? "ws-device-auto" : "ws-device-absent").text_size(11).text_color(t.working).child(devWhy.text)] : [])
       .children(this.deviceErrors.length ? [line(this.deviceErrors.join(" · "), t.blocked)] : [])
       .children(!devs.length && this.tools ? [note("No device ready: boot a simulator or start an emulator in Devices, or connect a phone")] : [])
       .children(devs.map((d) => { const busy = this.deviceBusy(d.id); return row(`ws-dev-${d.id}`, this.device?.id === d.id, d.name, L.narrow ? "" : d.platform === "ios" ? "iOS simulator" : d.kind === "emulator" ? "Android emulator" : "Android phone",
@@ -952,7 +978,7 @@ export default class Flutter extends View {
         .children([sesChoice, devBox, config].filter(Boolean))
         .child(h_flex().gap(6).items_center().flex_wrap()
           .child(chip("ws-run", "▶ Run", (cx) => this.wsRun(cx), { disabled: Boolean(blocked) }))
-          .child(line(blocked ?? `${this.project?.name} on ${this.device?.name}`, blocked ? t.dim : t.foreground)))
+          .child(line(blocked ?? `${this.project?.name} on ${this.device?.name}${devWhy?.auto ? " · chosen automatically" : ""}`, blocked ? t.dim : t.foreground)))
         .child(small("ws-screen", `${mem.showScreen ? "☑" : "☐"} Show device screen when running`, (cx) => { this.remember({ showScreen: !mem.showScreen }); cx.notify(); }, { active: Boolean(mem.showScreen), disabled: this.wsId?.status === "unlinked" }));
     } else {
       // Develop: the attached session, named in every action.

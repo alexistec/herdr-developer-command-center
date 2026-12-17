@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { project } from "./metro-fixtures.mjs";
 import * as mj from "../mods/react-native/metro-jobs.mjs";
+import { freshSid, bootoutOwn } from "./launchd-guard.mjs";
 import { planMetro, customStart, freePorts, expoArgsProblem, metroEnv } from "../mods/react-native/metro-plan.mjs";
 import { resolveRnContext, nodeIo } from "../mods/react-native/discovery.mjs";
 import * as fjobs from "../mods/flutter/jobs.mjs";
@@ -22,7 +23,7 @@ const UID = process.getuid();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await f(); if (v) return v; await sleep(100); } assert.fail(`timed out: ${what}`); };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const newSid = () => Array.from({ length: 8 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+const newSid = () => freshSid(mj.labelOf); // never the label of a job that existed before the tests
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const json = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const coalition = (pid) => /resource coalition = \{[^}]*?name = ([^\n]+)/.exec(spawnSync("launchctl", ["print", `pid/${pid}`], { encoding: "utf8" }).stdout)?.[1] ?? null;
@@ -48,7 +49,7 @@ function world(kind = "expo", { fake = "", env = {}, scripts } = {}) {
     stop: (sid, orphan = false) => w.sup(["--stop", "--base", base, "--sid", sid, ...(orphan ? ["--orphan"] : [])]),
     fakes: () => readdirSync(rec).filter((f) => f.startsWith("argv-")).map((f) => ({ pid: Number(f.slice(5, -5)), ...json(join(rec, f)) })),
     async cleanup() {
-      for (const s of sids) spawnSync("launchctl", ["bootout", `gui/${UID}/${mj.labelOf(s)}`]);
+      for (const s of sids) bootoutOwn(mj.labelOf(s));
       // Only the fake Metro processes this world caused (their pid and script path).
       for (const f of w.fakes()) { const c = spawnSync("/bin/ps", ["-o", "command=", "-p", String(f.pid)], { encoding: "utf8" }).stdout; if (c.includes(f.script)) { try { process.kill(-f.pid, "SIGKILL"); } catch { try { process.kill(f.pid, "SIGKILL"); } catch { /* gone */ } } } }
       rmSync(t, { recursive: true, force: true });
@@ -538,3 +539,23 @@ test("M5.3.2: through launchd, Expo Metro runs without CI, watching, with no ter
     if (plan.j?.plan) assert.deepEqual(plan.j.plan.env, ["EXPO_NO_TELEMETRY=1", "EXPO_OFFLINE=1", "(no CI)"]);
   });
 });
+
+// v0.1.1: a day-first locale (lstart "Wed 16 Dec …" / "mié. 16 dic. …") made the supervisor unable
+// to recognise its own processes ("inconsistent", never ready). The runner's LC_ALL is cleared here so
+// that only LANG chooses, as on a Mac set to such a region.
+for (const LANG of ["en_NZ.UTF-8", "es_AR.UTF-8"]) {
+  test(`v0.1.1: under ${LANG} (day-first dates), Metro starts, is listed as running with its verified pids, and stops gracefully`, async () => {
+    await inWorld("expo", { env: { LANG, LC_ALL: "", LC_TIME: "" } }, async (w) => {
+      assert.doesNotMatch(spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(process.pid)], { env: w.env, encoding: "utf8" }).stdout, /^[A-Z][a-z]{2} [A-Z][a-z]{2} /, "the locale really is day-first here");
+      const port = await freePort();
+      const r = await w.launch(port);
+      assert.equal(r.j?.ok, true, JSON.stringify(r.j));
+      await until("ready", () => w.phase(r.sid) === "ready");
+      const s = (await w.list()).sessions.find((x) => x.sid === r.sid);
+      assert.equal(s.kind, "running"); assert.ok(s.metroPids.includes(w.state(r.sid).metro.pid));
+      const stop = await w.stop(r.sid);
+      assert.equal(stop.j.ok, true); assert.equal(stop.j.forced, false);
+      await until("stopped", () => w.phase(r.sid) === "stopped");
+    });
+  });
+}

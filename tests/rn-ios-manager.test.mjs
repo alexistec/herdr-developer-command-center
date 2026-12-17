@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { iosWorld, CLI, BUSY_UDID, IPHONE17, TWIN17 } from "./ios-fixtures.mjs";
 import * as n from "../mods/react-native/ios-native.mjs";
 import * as ij from "../mods/react-native/ios-jobs.mjs";
+import { freshSid, bootoutOwn } from "./launchd-guard.mjs";
 import * as mj from "../mods/react-native/metro-jobs.mjs";
 
 const SUP = new URL("../mods/react-native/ios-supervisor.mjs", import.meta.url).pathname;
@@ -19,7 +20,7 @@ const LOCAL = new URL("../mods/", import.meta.url).pathname;
 const UID = process.getuid();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await f(); if (v) return v; await sleep(100); } assert.fail(`timed out: ${what}`); };
-const newSid = () => Array.from({ length: 8 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+const newSid = () => freshSid(ij.labelOf); // never the label of a job that existed before the tests
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, "::1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const json = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const herdrJobs = () => spawnSync("/bin/launchctl", ["list"], { encoding: "utf8" }).stdout.split("\n").map((l) => l.split("\t")[2]).filter((l) => l?.startsWith("dev.herdr.")).sort();
@@ -44,7 +45,7 @@ function world(opts) {
     done: (sid) => until(`operation ${sid} ends`, () => { const s = w.opState(sid); return s && ij.TERMINAL.has(s.phase) && !ij.jobDetail(sid).loaded ? s : null; }),
     app: (what, udid, more = []) => w.sup([`--${what}`, "--base", base, "--project", ios.dir, "--udid", udid, ...more]),
     cleanup() {
-      for (const s of sids) if (ij.jobDetail(s).loaded) spawnSync("/bin/launchctl", ["bootout", `gui/${UID}/${ij.labelOf(s)}`]);
+      for (const s of sids) if (ij.jobDetail(s).loaded) bootoutOwn(ij.labelOf(s));
       for (const c of ios.calls()) if (c.tool === "xcodebuild") { try { process.kill(c.pid, 0); const cmd = spawnSync("/bin/ps", ["-o", "command=", "-p", String(c.pid)], { encoding: "utf8" }).stdout; if (cmd.includes(ios.dev)) process.kill(c.pid, "SIGKILL"); } catch { /* gone */ } }
       rmSync(ios.t, { recursive: true, force: true });
     },
@@ -344,3 +345,23 @@ test("arguments: every value validated; unknown options refused; nothing runs on
     assert.equal(w.calls().filter((c) => c.tool !== "simctl").length, 0);
   });
 });
+
+// v0.1.1: under a day-first locale the supervisor could not verify its own build's process group
+// (lstart "Wed 16 Dec …"), so cancelling could not end it. Only LANG chooses here, as on a Mac set to such a region.
+for (const LANG of ["en_NZ.UTF-8", "es_AR.UTF-8"]) {
+  test(`v0.1.1: under ${LANG} (day-first dates), a build is one per project and cancel ends its whole process group`, async () => {
+    await inWorld({}, async (w) => {
+      await ready(w);
+      const loc = { LANG, LC_ALL: "", LC_TIME: "" };
+      const a = await w.start("build", { udid: IPHONE17, more: { ...loc, RN_SUPERVISOR_FAKE_IOS_MODE: "xcb-slow,slow-ms=20000" } });
+      assert.equal(a.j.ok, true, JSON.stringify(a.j));
+      await until("xcodebuild runs", () => w.calls("xcodebuild").length === 1 && w.opState(a.sid)?.child);
+      assert.equal((await w.start("build", { udid: IPHONE17, more: loc })).j.reason, "busy");
+      const pid = w.opState(a.sid).child.pid;
+      assert.equal((await w.sup(["--cancel", "--base", w.base, "--sid", a.sid], loc)).j.ok, true);
+      const st = await w.done(a.sid);
+      assert.equal(st.phase, "cancelled");
+      assert.throws(() => process.kill(pid, 0), "xcodebuild is gone");
+    });
+  });
+}

@@ -3,13 +3,14 @@
 A set of mods, a layout and agent skills for the [Herdr](https://herdr.dev) desktop app. Together
 they turn one Herdr window into a workspace for mobile and web development with coding agents:
 Git history and diffs, a file editor, a panel to answer your agents' questions, Android devices and
-iOS simulators, Flutter sessions that survive restarts, and React Native Metro servers and iOS runs.
+iOS simulators, Flutter sessions that keep running when Herdr quits, and React Native Metro servers
+and iOS runs.
 All of it sits beside the terminals where Claude Code or Codex work.
 
 > **Independent community project.** It is not affiliated with, endorsed by or supported by the
 > makers of Herdr. "Herdr" names the app these mods run in.
 
-- **Version:** 0.1.0.
+- **Version:** 0.1.1 (2026-12-16; see [CHANGELOG.md](CHANGELOG.md)).
 - **Tested with:** Herdr 0.1.21 on macOS (Apple silicon).
 - **Author and maintainer:** Alexis Quiñonez ([@alexistec](https://github.com/alexistec)).
 - **License:** Apache-2.0 (some included third-party files keep their MIT or ISC license; see
@@ -20,7 +21,7 @@ All of it sits beside the terminals where Claude Code or Codex work.
 [Overview](#overview) · [Features and status](#features-and-status) · [Architecture](#architecture) ·
 [Requirements](#requirements) · [Install](#install) · [Update](#update) · [Rollback](#rollback) ·
 [Security model](#security-model) · [Known limitations](#known-limitations) ·
-[Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license)
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license)
 
 ## Overview
 
@@ -65,7 +66,7 @@ How each component has been validated:
 | Devices: Android | Devices and emulators; mirroring through the official scrcpy server, view-only by default | Partially accepted |
 | Devices: live iOS view (AXe) | Live video and control of a simulator, using the optional AXe tool | Experimental |
 | Flutter Manager | `flutter run` sessions owned by a supervisor; logs and errors; Hot Reload and Hot Restart; `flutterctl` for agents | Accepted |
-| Flutter sessions under launchd | Sessions keep running when Herdr quits or is force-quit; the panels reconnect when it reopens | Accepted |
+| Flutter sessions under launchd | Sessions keep running when Herdr quits or is force-quit, and the panels reconnect when it reopens. This is not a guarantee: macOS can still end a session in some cases ([Troubleshooting](docs/TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed)) | Accepted |
 | Flutter structured logs and diagnostics | Filtered logs, errors, SDK information | Partially accepted |
 | Mobile Workspace | Opens a project's Flutter session and its device side by side; Devices follows the session's device | Partially accepted |
 | React Native project discovery | Finds Expo and React Native Community CLI apps (read-only) | Accepted |
@@ -202,6 +203,15 @@ Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 - The React Native iOS Run Manager and the React Native Community CLI strategy have been validated
   only with simulated tools.
 - Metro surviving a Herdr restart is implemented but not yet accepted.
+- Flutter sessions usually keep running when Herdr quits, but this is not guaranteed. If Herdr's
+  Dock icon is quit or force-quit after Herdr was closed, macOS ends the session, because it links
+  the session's launchd job to Herdr. A macOS restart, shutdown or logout also ends sessions. On
+  Android, an `adb` server that Herdr started can end with Herdr. See
+  [Troubleshooting](docs/TROUBLESHOOTING.md#a-flutter-session-ended-while-herdr-was-closed).
+- Herdr terminals can get "Operation not permitted" on Desktop, Documents or Downloads, even with
+  the permission granted. This comes from Herdr Core and macOS, not from these mods
+  ([herdrdev/herdr-core#83](https://github.com/herdrdev/herdr-core/issues/83)). The workaround is
+  in [Troubleshooting](docs/TROUBLESHOOTING.md#operation-not-permitted-on-desktop-documents-or-downloads-in-a-herdr-terminal).
 - Devices supports exactly scrcpy 3.3.4 (it checks the server's sha256).
 - Some manual acceptance tests of Devices and the Mobile Workspace are still open.
 - Re.Pack projects are detected but not managed.
@@ -209,6 +219,9 @@ Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
+- **0.1.2 (planned):** find out how macOS links managed sessions to Herdr and avoid it; keep
+  the Android `adb` server independent of Herdr; validate quitting Herdr from its Dock icon after
+  closing it; more checks in `scripts/doctor.sh`.
 - Real acceptance of the React Native iOS Run Manager, of the React Native Community CLI strategy,
   and of Metro surviving Herdr restarts.
 - A Maestro end-to-end test runner panel.
@@ -221,7 +234,8 @@ Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
 
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Run `scripts/test.sh`
 (every test uses temporary folders and simulated tools) and `node scripts/check-sensitive.mjs`
-before sending changes.
+before sending changes. Run the tests with no Flutter, Metro or iOS session active: some tests
+create real launchd jobs and check that yours are left as they were.
 
 ## License
 

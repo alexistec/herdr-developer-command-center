@@ -3,9 +3,9 @@
 // <base>/jobs/ (0600, 0700 folder, never in ~/Library/LaunchAgents), RunAtLoad only when bootstrapped,
 // KeepAlive=false: launchd never restarts it. A long build survives the panel and Herdr closing.
 // Generic launchd and process helpers are imported, read-only, from metro-jobs.mjs.
-import { launchctl, domain, parseTable, processTable, jobEnv, privateDirOk } from "./metro-jobs.mjs";
+import { launchctl, domain, parseTable, processTable, psEnv, jobEnv, privateDirOk } from "./metro-jobs.mjs";
 
-export { launchctl, domain, parseTable, processTable, jobEnv, privateDirOk };
+export { launchctl, domain, parseTable, processTable, psEnv, jobEnv, privateDirOk };
 export const LABEL_PREFIX = "dev.herdr.ios.";
 export const SID = /^[0-9a-f]{8}$/;
 export const TERMINAL = new Set(["succeeded", "failed", "cancelled", "ended"]);

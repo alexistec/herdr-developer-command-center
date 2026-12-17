@@ -6,7 +6,9 @@
 // "Reloaded N of M libraries". No app.log events, unless FAKE_FLUTTER_APPLOG=1 (the protocol's
 // own app.log, kept for the parser's sake).
 // FAKE_FLUTTER_DIR: where it records (pid, argv, requests). FAKE_FLUTTER: what it does —
-// ok | build-fail | crash | reload-fail | app-stop | ignore-stop | child | stray | flood
+// ok | build-fail | crash | reload-fail | app-stop | lost-connection | app-stop-wait | ignore-stop | child | stray | flood
+// (lost-connection: what a real run prints when the device or its app goes away; app-stop-wait: the
+// app stops but the tool stays until it is told to shut down)
 // FAKE_FLUTTER_FLOOD: lines a flood writes at once (default 3000); FAKE_FLUTTER_FLOOD_WIDTH: their length.
 const fs = require("fs");
 const dir = process.env.FAKE_FLUTTER_DIR, mode = process.env.FAKE_FLUTTER || "ok";
@@ -69,6 +71,8 @@ later(BUILD, () => {
   if (mode === "flood") { const n = Number(process.env.FAKE_FLUTTER_FLOOD || 3000); let s = ""; const width = Number(process.env.FAKE_FLUTTER_FLOOD_WIDTH || 0), pad = width ? " ".padEnd(width, "w") : ""; for (let i = 1; i <= n; i++) s += `flood line ${i}${pad}\n`; process.stdout.write(`${"L".repeat(10000)}\n${s}`); }
   if (mode === "crash") later(300, () => process.exit(255));
   if (mode === "app-stop") later(300, () => { ev("app.stop", { appId }); later(20, () => process.exit(0)); });
+  if (mode === "lost-connection") later(300, () => { say("Lost connection to device."); ev("app.stop", { appId }); later(20, () => process.exit(0)); });
+  if (mode === "app-stop-wait") later(300, () => ev("app.stop", { appId }));
 });
 let buf = "";
 process.stdin.on("data", (c) => {

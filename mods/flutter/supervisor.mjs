@@ -60,6 +60,9 @@ const REQ_MAX = 4096, CONN_MAX = 8, PENDING_MAX = 16, WAITERS_MAX = 3, WAIT_MAX 
 // before M4.2a have no `caps`, and are served by flutterctl itself from their older answers).
 const CAPS = ["logs-v2", "logs-filter", "logs-cursor", "logs-wait"];
 const RESTART_MS = 120000, STOP_APP_MS = 10000, SHUTDOWN_MS = 5000, TERM_MS = 3000;
+// How long the supervisor lingers after its session reached its terminal state (the tests make it
+// longer, never shorter: signals that arrive meanwhile must change nothing).
+const EXIT_MS = knob("EXIT_MS", 50, 50);
 // How often the device is looked for (the tests make it short).
 const DEVICE_EVERY = Math.max(200, Number(process.env.FLUTTER_SUPERVISOR_DEVICE_MS) || 5000);
 
@@ -496,10 +499,14 @@ function supervise(o) {
   };
 
   // Stop: the app first (app.stop), then the tool (daemon.shutdown), then its process group.
+  // Never once the session has ended (finished): its phase, reason and time are final. If the app
+  // had already stopped by itself (closed, device lost), that stays the reason and the phase "ended".
+  let appEndedFirst = false;
   const stop = async (why) => {
-    if (ending) return;
+    if (ending || finished) return;
     ending = true; stopRequested = true;
-    state.phase = "stopping"; state.reason = why; save();
+    appEndedFirst = state.appStopped === true;
+    state.phase = "stopping"; if (!appEndedFirst) state.reason = why; save();
     said("tool", `Stopping: ${why}`);
     if (state.appId && !state.appStopped) await send("app.stop", { appId: state.appId }, STOP_APP_MS);
     if (child.exitCode === null) await Promise.race([send("daemon.shutdown", undefined, SHUTDOWN_MS), exited]);
@@ -515,7 +522,7 @@ function supervise(o) {
     for (const [, w] of waiting) { clearTimeout(w.timer); w.resolve({ error: "Flutter ended" }); }
     waiting.clear();
     state.exitCode = code; state.exitSignal = signal ?? null; state.flutterPid = null; state.progress = null;
-    if (stopRequested) state.phase = "stopped";
+    if (stopRequested && !appEndedFirst) state.phase = "stopped";
     else if (!state.runningAt) { state.phase = "failed"; state.reason = `The build or launch failed (flutter exited with ${code ?? signal})${state.reason ? `: ${state.reason.replace(/^The app stopped: /, "")}` : ""}`; }
     else if (state.appStopped) state.phase = "ended";
     else { state.phase = "failed"; state.reason = `Flutter ended unexpectedly (${code ?? signal})`; }
@@ -616,9 +623,12 @@ function supervise(o) {
     for (const f of ["panel.key", "vm.json"]) rmSync(`${run}/${f}`, { force: true });
     for (const w of waiters) w.wake();
     server.close(); rmSync(sockPath, { force: true });
+    // Its launchd job goes now; launchd answers with SIGTERM, which must not reopen the session.
     retireSelf(o);
-    setTimeout(() => process.exit(0), 50);
+    setTimeout(() => process.exit(0), EXIT_MS);
   }
+  // A signal while the session is alive stops it (once); after it ended, stop() does nothing (the
+  // SIGTERM of its own bootout above, a repeated one, or the device check).
   for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => { stop(`${s} received`).catch(() => {}); });
   process.on("SIGHUP", () => {}); // no terminal is ours; a hang-up means nothing
 }

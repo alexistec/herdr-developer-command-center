@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { homedir } from "node:os";
 import { join } from "node:path";
 import * as jobs from "../mods/flutter/jobs.mjs";
+import { freshSid, bootoutOwn, PREEXISTING } from "./launchd-guard.mjs";
 
 const L = new URL("../mods/flutter/", import.meta.url).pathname;
 const FIX = new URL("./fixtures/flutter/", import.meta.url).pathname;
@@ -17,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 10000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await f(); if (v) return v; await sleep(50); } assert.fail(`timed out: ${what}`); };
 const run = (cmd, args, opts = {}) => new Promise((resolve) => execFile(cmd, args, { encoding: "utf8", maxBuffer: 16 << 20, ...opts }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const sid = () => Array.from({ length: 8 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+const sid = () => freshSid(jobs.labelOf); // never the label of a job that existed before the tests
 const coalition = (pid) => /resource coalition = \{[^}]*?name = ([^\n]+)/.exec(spawnSync("launchctl", ["print", `pid/${pid}`], { encoding: "utf8" }).stdout)?.[1] ?? null;
 const agents = () => { try { return readdirSync(join(homedir(), "Library/LaunchAgents")).filter((f) => f.startsWith("dev.herdr.flutter")); } catch { return []; } };
 
@@ -31,9 +32,9 @@ function world(env = {}) {
   const sids = new Set();
   const w = {
     t, base, env: e,
-    async launch(s, device = "FAKE-LDV-1", envMore = {}) {
+    async launch(s, device = "FAKE-LDV-1", envMore = {}, extra = []) {
       sids.add(s);
-      const r = await run(process.execPath, [SUP, "--launch", "--base", base, "--sid", s, "--sdk", join(t, "sdk"), "--project", join(t, "app"), "--device", device, "--device-name", "Fake phone", "--mode", "debug", "--target", "lib/main.dart"], { env: { ...e, ...envMore } });
+      const r = await run(process.execPath, [SUP, "--launch", "--base", base, "--sid", s, "--sdk", join(t, "sdk"), "--project", join(t, "app"), "--device", device, "--device-name", "Fake phone", "--mode", "debug", "--target", "lib/main.dart", ...extra], { env: { ...e, ...envMore } });
       let j = null; try { j = JSON.parse(r.stdout.trim()); } catch { /* none */ }
       return { ...r, j };
     },
@@ -49,7 +50,7 @@ function world(env = {}) {
     job: (s) => jobs.jobDetail(s),
     flutterPid: () => Number(readFileSync(join(t, "rec", "pid"), "utf8")),
     async done() {
-      for (const s of sids) spawnSync("launchctl", ["bootout", `gui/${UID}/${jobs.labelOf(s)}`], { timeout: 40000 });
+      for (const s of sids) bootoutOwn(jobs.labelOf(s), { timeout: 40000 });
       for (const p of w.legacy) { try { process.kill(p, "SIGKILL"); } catch { /* gone */ } }
       let fp = 0; try { fp = w.flutterPid(); process.kill(-fp, "SIGKILL"); } catch { /* gone */ }
       for (let i = 0; i < 40 && fp && alive(fp); i++) await sleep(50); // a dying process may still write here
@@ -266,7 +267,7 @@ test("missing session folder: the job is shown as an orphan, its supervisor stil
     const no = await w.sup("--retire", "--base", w.base, "--sid", fake);
     assert.equal(no.code, 2); assert.match(no.j.error, /not this session's supervisor/);
     assert.equal(w.job(fake).running, true, "left alone");
-    spawnSync("launchctl", ["bootout", `gui/${UID}/${jobs.labelOf(fake)}`]); rmSync(p);
+    bootoutOwn(jobs.labelOf(fake)); rmSync(p);
     const yes = await w.sup("--retire", "--base", w.base, "--sid", s);
     assert.equal(yes.code, 0, JSON.stringify(yes.j)); assert.equal(yes.j.result.was, "running");
     await jobGone(s);
@@ -338,4 +339,141 @@ test("launchd: Run again (same settings, a new session) after Stop; history of b
     assert.deepEqual(list.map((x) => [x.session, x.alive]).sort(), [[a, false], [b, true]].sort());
     assert.equal(w.state(a).phase, "stopped");
   } finally { await w.done(); }
+});
+
+// --- v0.1.1: a terminal state is final (the SIGTERM of the job's own bootout, repeated signals) ----------
+// FLUTTER_SUPERVISOR_EXIT_MS keeps a supervisor alive a while after its session ended, so that the
+// SIGTERM launchd sends for its own bootout (and any later one) surely arrives before it exits.
+const ENDED_BY_APP = "The app stopped (closed, or its device went away)";
+const stoppingLines = (w, s) => readFileSync(join(w.base, s, "run.log"), "utf8").split("\n").filter((l) => / tool +Stopping: /.test(l)).length;
+const snapshotOf = (w, s) => ["state.json", "tail.json", "run.log"].map((f) => readFileSync(join(w.base, s, f), "utf8")).join("\u0000");
+const terminal = (w, s) => until(`${s} terminal`, () => ["stopped", "ended", "failed"].includes(w.state(s)?.phase) && w.state(s));
+/** Everything a finished session must leave: no job, no plist, no lock, no socket or key, no process. */
+async function cleanAfter(w, s, pid) {
+  await jobGone(s);
+  await until("supervisor gone", () => !alive(pid), 15000);
+  await until("flutter gone", () => { try { return !alive(w.flutterPid()); } catch { return true; } });
+  assert.deepEqual(readdirSync(join(w.base, "jobs")), [], "no plist, no stdout file");
+  assert.deepEqual(existsSync(join(w.base, "locks")) ? readdirSync(join(w.base, "locks")) : [], [], "the device's lock is free");
+  assert.deepEqual(readdirSync(join(w.base, s)).filter((f) => !["run.log", "state.json", "tail.json", "launchd.err"].includes(f)), [], "no socket, key or VM address left");
+  assert.ok(!spawnSync("launchctl", ["list"], { encoding: "utf8" }).stdout.includes(jobs.labelOf(s)), "no job left");
+  assert.ok(!spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout.split("\n").some((c) => c.includes(` --sid ${s} `)), "no supervisor left");
+}
+
+test("v0.1.1: Flutter ending by itself: 'ended' with the app's reason; its own bootout's SIGTERM reopens nothing (phase, reason, time)", async () => {
+  const w = world({ FAKE_FLUTTER: "app-stop", FLUTTER_SUPERVISOR_EXIT_MS: "1500" });
+  const s = sid();
+  try {
+    assert.equal((await w.launch(s)).j.ok, true);
+    const pid = (await until("its pid", () => w.state(s)?.pid)), first = await terminal(w, s);
+    assert.equal(first.phase, "ended"); assert.equal(first.reason, ENDED_BY_APP);
+    const snap = snapshotOf(w, s);
+    await cleanAfter(w, s, pid); // the bootout's SIGTERM came and went while it lingered
+    assert.equal(snapshotOf(w, s), snap, "state, tail and log unchanged after the terminal state (time included)");
+    assert.equal(w.state(s).at, first.at); assert.equal(stoppingLines(w, s), 0, "never 'Stopping:'");
+    assert.equal((await w.ctl("status", "--session", s)).result.recovery, "finished");
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: a lost device stays a lost device ('Lost connection to device.'), with production timing; the device is free for a new Run", async () => {
+  const w = world({ FAKE_FLUTTER: "lost-connection" });
+  const s = sid(), next = sid();
+  try {
+    await w.launch(s);
+    const pid = await until("its pid", () => w.state(s)?.pid);
+    await terminal(w, s); await cleanAfter(w, s, pid);
+    const st = w.state(s);
+    assert.equal(st.phase, "ended"); assert.equal(st.reason, ENDED_BY_APP); assert.equal(st.appStopped, true);
+    assert.match(readFileSync(join(w.base, s, "run.log"), "utf8"), /Lost connection to device\./);
+    assert.equal(stoppingLines(w, s), 0);
+    const again = await w.launch(next, "FAKE-LDV-1", { FAKE_FLUTTER: "ok" });
+    assert.equal(again.j.ok, true, "the lock was freed: a new Run on the same device works"); await running(w, next);
+    assert.equal((await w.ctl("list")).result.sessions.filter((x) => x.alive).length, 1, "one live session, no duplicate");
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: SIGTERM repeated after the terminal state changes nothing (phase, reason, time, logs)", async () => {
+  const w = world({ FAKE_FLUTTER: "app-stop", FLUTTER_SUPERVISOR_EXIT_MS: "4000" });
+  const s = sid();
+  try {
+    await w.launch(s);
+    const pid = await until("its pid", () => w.state(s)?.pid);
+    await terminal(w, s); // launchd only forgets the job once the process has exited: signal it now
+    const snap = snapshotOf(w, s);
+    assert.ok(alive(pid), "still lingering");
+    for (let i = 0; i < 3; i++) { process.kill(pid, "SIGTERM"); await sleep(100); }
+    process.kill(pid, "SIGINT");
+    await cleanAfter(w, s, pid);
+    assert.equal(snapshotOf(w, s), snap);
+    assert.equal(w.state(s).phase, "ended"); assert.equal(stoppingLines(w, s), 0);
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: SIGTERM to a live session (twice) still stops it once: 'stopped', 'SIGTERM received', job and lock cleaned up", async () => {
+  const w = world({ FLUTTER_SUPERVISOR_EXIT_MS: "1500" });
+  const s = sid();
+  try {
+    await w.launch(s); await running(w, s);
+    const pid = w.job(s).pid;
+    process.kill(pid, "SIGTERM"); await sleep(30); process.kill(pid, "SIGTERM");
+    const st = await terminal(w, s);
+    assert.equal(st.phase, "stopped"); assert.equal(st.reason, "SIGTERM received");
+    const snap = snapshotOf(w, s);
+    await cleanAfter(w, s, pid);
+    assert.equal(stoppingLines(w, s), 1, "one stop, however many signals");
+    assert.equal(snapshotOf(w, s), snap, "and nothing after it");
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: SIGTERM after the app stopped but before Flutter exited keeps the app's reason ('ended')", async () => {
+  const w = world({ FAKE_FLUTTER: "app-stop-wait" });
+  const s = sid();
+  try {
+    await w.launch(s); await running(w, s);
+    const pid = w.job(s).pid;
+    await until("app stopped", () => w.state(s)?.appStopped === true);
+    process.kill(pid, "SIGTERM");
+    const st = await terminal(w, s);
+    assert.equal(st.phase, "ended"); assert.equal(st.reason, ENDED_BY_APP);
+    await cleanAfter(w, s, pid);
+    assert.equal(w.state(s).reason, ENDED_BY_APP);
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: Stop from the panel: 'stopped' with its reason, once; signals after it change nothing; job and lock cleaned up", async () => {
+  const w = world({ FLUTTER_SUPERVISOR_EXIT_MS: "3000" });
+  const s = sid();
+  try {
+    await w.launch(s); await running(w, s);
+    const pid = w.job(s).pid;
+    assert.equal((await w.ctl("stop", "--session", s, "--key", w.key(s))).ok, true);
+    const st = await terminal(w, s);
+    assert.equal(st.phase, "stopped"); assert.equal(st.reason, "Stopped from the panel");
+    const snap = snapshotOf(w, s);
+    await jobGone(s);
+    if (alive(pid)) process.kill(pid, "SIGTERM");
+    await cleanAfter(w, s, pid);
+    assert.equal(snapshotOf(w, s), snap); assert.equal(stoppingLines(w, s), 1);
+  } finally { await w.done(); }
+});
+
+test("v0.1.1: the device check after the terminal state (device gone while it lingers) reopens nothing", async () => {
+  const w = world({ FAKE_FLUTTER: "app-stop", FLUTTER_SUPERVISOR_EXIT_MS: "3000", FLUTTER_SUPERVISOR_DEVICE_MS: "200" });
+  const s = sid(), adb = join(w.t, "adb"), gone = join(w.t, "device-gone");
+  writeFileSync(adb, `#!/bin/sh\n[ -f '${gone}' ] && exit 1\necho device\n`, { mode: 0o755 });
+  try {
+    await w.launch(s, "FAKE-LDV-7", {}, ["--adb", adb]);
+    const pid = await until("its pid", () => w.state(s)?.pid);
+    await terminal(w, s); const snap = snapshotOf(w, s);
+    writeFileSync(gone, "1"); // from now on, the fake adb says the device is gone
+    await cleanAfter(w, s, pid);
+    assert.equal(snapshotOf(w, s), snap); assert.equal(w.state(s).phase, "ended"); assert.equal(stoppingLines(w, s), 0);
+  } finally { await w.done(); }
+});
+
+test("test safety: jobs that existed before the tests are never booted out, and new ids never reuse their labels", () => {
+  for (const l of PREEXISTING) assert.throws(() => bootoutOwn(l), /existed before the tests/);
+  const fake = "dev.herdr.flutter.0badf00d"; // refused even if it only looks like ours, when it was there
+  if (PREEXISTING.has(fake)) assert.throws(() => bootoutOwn(fake));
+  for (let i = 0; i < 50; i++) assert.ok(!PREEXISTING.has(jobs.labelOf(sid())));
 });

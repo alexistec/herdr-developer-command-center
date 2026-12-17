@@ -380,3 +380,115 @@ test("Run from the workspace: one checked launch for the resolved app and chosen
   assert.deepEqual({ project: JSON.parse(store["flutter.workspace"]).s1.project, device: JSON.parse(store["flutter.workspace"]).s1.device }, { project: "/H/x/app", device: "emulator-5554" });
   assert.ok(!log.exec.some((c) => /simctl|adb/.test(c[0]) && c.includes("boot")), "no device is started");
 });
+
+// --- M4.4 bug (v0.1.1): the remembered device is not ready ------------------------------------------------
+const PHONE = { id: "PHONE0001", name: "Test Phone", platform: "android", kind: "phone" };
+const memoryOf = (store) => JSON.parse(store["flutter.workspace"] ?? "{}").s1 ?? {};
+const noStart = (log) => !log.exec.some((c) => c.includes("--launch") || c.includes("boot") || /scrcpy|emulator$/.test(c[0]) || (c.includes("simctl") && c.includes("launch")));
+
+/** A workspace panel on a real synthetic app, with the given devices and memory for space s1. */
+function rememberedPanel(w, app, { remembered, devices, sessions = [] }) {
+  const store = { "flutter.workspace": JSON.stringify({ s1: { project: app, device: remembered, at: 1 } }) };
+  const r = wsPanel({ herdr: oneSpace(app, [join(app, "lib")]), store });
+  r.m.io = context.nodeIo(fsp); r.m.home = w.home; r.m.devices = devices;
+  return { ...r, cx: makeCx(), sessions };
+}
+
+test("remembered simulator gone, one physical Android phone: proposed automatically, said why, memory kept, nothing started", async () => {
+  const w = world();
+  try {
+    const app = w.app("sample-app", "sample_app");
+    const ended = ses("0a1b2c3d", app, SIM, { phase: "stopped", supervisor: false });
+    const { m, store, log, hd, cx } = rememberedPanel(w, app, { remembered: SIM.id, devices: [PHONE] });
+    const before = store["flutter.workspace"];
+    let v = await settle(m, cx, [ended]);
+    assert.equal(m.device?.id, PHONE.id, "the only compatible device is proposed"); assert.equal(m.blocked(), null, "Run is enabled");
+    assert.deepEqual(m.ctx.device, { id: PHONE.id, source: "only-device", instead: SIM.id });
+    assert.match(textOf(byId(v, "ws-device-auto")), /Chosen automatically: iPhone 17 Pro \(remembered\) is not ready, and Test Phone is the only compatible device ready/);
+    assert.match(textOf(byId(v, "ws-prepare")), /sample_app on Test Phone · chosen automatically/);
+    assert.ok(byId(v, "ws-dev-PHONE0001"), "the phone is listed"); assert.match(textOf(byId(v, "ws-dev-PHONE0001")), /Android phone/);
+    // Refresh asks again: same answer, still nothing written.
+    byId(v, "ws-refresh").click(null, cx); v = await settle(m, cx);
+    assert.equal(m.device?.id, PHONE.id);
+    assert.equal(store["flutter.workspace"], before, "the remembered preference is not overwritten by a proposal");
+    // Devices in this tab is told the device (it only selects it); no screen request, nothing started.
+    assert.equal(hd.sharedStore["mobile.context"]?.t1?.device?.id, PHONE.id);
+    assert.equal(hd.sharedStore["mobile.request"] ?? null, null, "no screen request: the mirror is not started");
+    assert.ok(noStart(log), "no app, simulator, emulator or mirror is started");
+    // Run (a person's click): one launch on the phone; only now is the phone remembered.
+    byId(v, "ws-run").click(null, cx); await ticks();
+    const launches = log.exec.filter((c) => c.includes("--launch"));
+    assert.equal(launches.length, 1); assert.equal(launches[0][launches[0].indexOf("--device") + 1], PHONE.id);
+    assert.equal(memoryOf(store).device, PHONE.id, "Run remembers the device it ran on");
+    assert.equal(hd.sharedStore["mobile.request"] ?? null, null, "Show device screen is off: still no screen request");
+  } finally { w.cleanup(); }
+});
+
+test("remembered device gone, several compatible devices: a person chooses; the click enables Run and is remembered", async () => {
+  const w = world();
+  try {
+    const app = w.app("sample-app", "sample_app");
+    const ended = ses("0a1b2c3d", app, SIM, { phase: "stopped", supervisor: false });
+    const { m, store, log, cx } = rememberedPanel(w, app, { remembered: SIM.id, devices: [PHONE, EMU] });
+    let v = await settle(m, cx, [ended]);
+    assert.equal(m.device, null, "nothing proposed among several");
+    assert.equal(m.blocked(), "iPhone 17 Pro (remembered) is not ready: choose a device");
+    assert.match(textOf(byId(v, "ws-device-absent")), /iPhone 17 Pro \(remembered\) is not ready: 2 compatible devices are, choose one/);
+    assert.equal(byId(v, "ws-device-auto"), null);
+    byId(v, `ws-dev-${PHONE.id}`).click(null, cx); v = await settle(m, cx);
+    assert.equal(m.device?.id, PHONE.id); assert.equal(m.ctx.device.source, "chosen"); assert.equal(m.blocked(), null, "the click enables Run");
+    assert.equal(byId(v, "ws-device-auto"), null, "a person's choice is not called automatic"); assert.equal(byId(v, "ws-device-absent"), null);
+    assert.doesNotMatch(textOf(byId(v, "ws-prepare")), /chosen automatically/);
+    assert.equal(memoryOf(store).device, PHONE.id, "an explicit click is remembered");
+    assert.ok(noStart(log), "choosing a device starts nothing");
+    // Without any session to name it, the remembered device is shown by its id.
+    const { m: m2, cx: cx2 } = rememberedPanel(w, app, { remembered: SIM.id, devices: [PHONE, EMU] });
+    await settle(m2, cx2, []);
+    assert.equal(m2.blocked(), `${SIM.id} (remembered) is not ready: choose a device`);
+  } finally { w.cleanup(); }
+});
+
+test("iOS ↔ Android and the remembered device coming back: proposals follow what is ready; memory decides when it is back", async () => {
+  const w = world();
+  try {
+    const app = w.app("sample-app", "sample_app");
+    // Android → iOS: the remembered phone is unplugged, one simulator is booted.
+    let { m, store, cx } = rememberedPanel(w, app, { remembered: PHONE.id, devices: [SIM] });
+    let v = await settle(m, cx, []);
+    assert.equal(m.device?.id, SIM.id); assert.equal(m.blocked(), null);
+    assert.match(textOf(byId(v, "ws-device-auto")), new RegExp(`${PHONE.id} \\(remembered\\) is not ready, and iPhone 17 Pro is the only compatible device ready`));
+    assert.equal(memoryOf(store).device, PHONE.id);
+    // The phone is plugged back in: the remembered phone is proposed again (not the simulator), no note.
+    m.devices = [SIM, PHONE]; v = await settle(m, cx);
+    assert.equal(m.device?.id, PHONE.id); assert.equal(m.ctx.device.source, "remembered");
+    assert.equal(byId(v, "ws-device-auto"), null); assert.doesNotMatch(textOf(byId(v, "ws-prepare")), /chosen automatically/);
+    // iOS → Android, then the simulator is booted again.
+    ({ m, store, cx } = rememberedPanel(w, app, { remembered: SIM.id, devices: [PHONE] }));
+    await settle(m, cx, []);
+    assert.equal(m.device?.id, PHONE.id); assert.equal(m.ctx.device.source, "only-device");
+    m.devices = [PHONE, SIM]; await settle(m, cx);
+    assert.equal(m.device?.id, SIM.id, "the remembered simulator is back: it is proposed again"); assert.equal(m.ctx.device.source, "remembered");
+    // The person clicked the phone meanwhile: that choice is kept when the simulator comes back.
+    ({ m, store, cx } = rememberedPanel(w, app, { remembered: SIM.id, devices: [PHONE] }));
+    v = await settle(m, cx, []);
+    byId(v, `ws-dev-${PHONE.id}`).click(null, cx); await settle(m, cx);
+    m.devices = [PHONE, SIM]; await settle(m, cx);
+    assert.equal(m.device?.id, PHONE.id, "a person's choice is not undone by the remembered device returning");
+    assert.equal(memoryOf(store).device, PHONE.id);
+  } finally { w.cleanup(); }
+});
+
+test("an active session's device is never swapped: attached on its device even when another is the only one listed", async () => {
+  const w = world();
+  try {
+    const app = w.app("sample-app", "sample_app");
+    const live = ses("0a1b2c3d", app, SIM);
+    const { m, store, log, cx } = rememberedPanel(w, app, { remembered: PHONE.id, devices: [PHONE] });
+    const before = store["flutter.workspace"];
+    const v = await settle(m, cx, [live]);
+    assert.equal(m.attached?.sid, "0a1b2c3d"); assert.equal(m.device.id, SIM.id, "the session's device, not the only device listed");
+    assert.ok(byId(v, "ws-develop")); assert.equal(byId(v, "ws-run"), null); assert.equal(byId(v, "ws-device-auto"), null);
+    assert.equal(store["flutter.workspace"], before); assert.ok(noStart(log));
+    assert.ok(!log.exec.some((c) => c.includes("stop")), "nothing is stopped");
+  } finally { w.cleanup(); }
+});

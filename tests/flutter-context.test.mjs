@@ -313,3 +313,48 @@ test("herdrIo: system tools by absolute path, no shell; missing, denied and link
   assert.ok(calls.every((c) => c[0].startsWith("/")), "absolute tools only");
   assert.ok(!calls.some((c) => /flutter|dart|git|sh$/.test(c[0])), "nothing of the project or a shell is run");
 });
+
+test("19 remembered device not ready (M4.4 bug, v0.1.1): the only compatible device is proposed; several → a person chooses", async () => {
+  const w = world();
+  try {
+    const a = w.app("sample-app", "sample_app");
+    const SIMID = "SIM-REMEMBERED", PHONE = "PHONE0001";
+    const sim = { id: SIMID, platform: "ios" }, phone = { id: PHONE, platform: "android" }, emu = { id: "emulator-5554", platform: "android" };
+    const remembered = { project: a, device: SIMID };
+    // iOS → Android: the remembered simulator is gone, one physical phone is ready.
+    const one = await run(w, { focusedCwd: a, remembered, devices: [phone] });
+    assert.deepEqual(one.device, { id: PHONE, source: "only-device", instead: SIMID });
+    // Several compatible devices: nothing is proposed; the reason names the remembered one.
+    const two = await run(w, { focusedCwd: a, remembered, devices: [phone, emu] });
+    assert.deepEqual(two.device, { id: null, source: "remembered-absent", instead: SIMID, compatible: 2 });
+    // None ready: nothing, said.
+    const none = await run(w, { focusedCwd: a, remembered, devices: [] });
+    assert.deepEqual(none.device, { id: null, source: "remembered-absent", instead: SIMID, compatible: 0 });
+    // The remembered device is back: it wins again over the other device (memory never replaced).
+    const back = await run(w, { focusedCwd: a, remembered, devices: [phone, sim] });
+    assert.deepEqual(back.device, { id: SIMID, source: "remembered" });
+    // A person's choice wins over the remembered device and over the proposal.
+    const chosen = await run(w, { focusedCwd: a, remembered, device: PHONE, devices: [phone, sim] });
+    assert.deepEqual(chosen.device, { id: PHONE, source: "chosen" });
+    // Android → iOS: the remembered phone is unplugged, one simulator is booted.
+    const toIos = await run(w, { focusedCwd: a, remembered: { project: a, device: PHONE }, devices: [sim] });
+    assert.deepEqual(toIos.device, { id: SIMID, source: "only-device", instead: PHONE });
+    // The only device ready does not fit the app: never proposed.
+    const ios = w.app("ios-only", "ios_only", { platforms: ["ios"] });
+    const misfit = await run(w, { focusedCwd: ios, remembered: { project: ios, device: SIMID }, devices: [phone] });
+    assert.deepEqual(misfit.device, { id: null, source: "remembered-absent", instead: SIMID, compatible: 0 });
+    // Devices not known yet (tools not ready): the remembered device is kept as it was.
+    const unknown = await run(w, { focusedCwd: a, remembered, devices: null });
+    assert.deepEqual(unknown.device, { id: SIMID, source: "remembered" });
+    // Memory of another app does not count; no memory: the only device, without `instead`.
+    const fresh = await run(w, { focusedCwd: a, devices: [phone] });
+    assert.deepEqual(fresh.device, { id: PHONE, source: "only-device" });
+    // A live session of this app always wins: its device is never swapped for the proposal.
+    const sessions = [{ session: "0a1b2c3d", project: a, device: SIMID, deviceName: "iPhone 17 Pro", alive: true, phase: "running" }];
+    const live = await run(w, { focusedCwd: a, remembered: { project: a, device: PHONE }, sessions, devices: [sim] });
+    assert.equal(live.session.status, "attach"); assert.deepEqual(live.device, { id: SIMID, source: "session" });
+    const liveGone = await run(w, { focusedCwd: a, remembered, sessions, devices: [phone] });
+    assert.equal(liveGone.session.status, "attach", "a live session is not dropped because its device is not listed");
+    assert.deepEqual(liveGone.device, { id: SIMID, source: "session" });
+  } finally { w.cleanup(); }
+});
